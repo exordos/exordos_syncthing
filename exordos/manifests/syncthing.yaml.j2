@@ -1,0 +1,242 @@
+name: syncthing
+tags:
+- user
+description: Peer-to-peer file synchronization between a user's own devices, with a web GUI and REST API for configuration and monitoring.
+schema_version: 1
+version: "{{ version }}"
+api_version: v1
+requirements:
+  core:
+    from_version: "0.6.8"
+  ecosystem_realm:
+    from_version: "0.6.8"
+imports:
+  var_default_cores:
+    element: $core
+    kind: resource
+    link: $core.vs.variables.$default_cores
+  var_default_ram:
+    element: $core
+    kind: resource
+    link: $core.vs.variables.$default_ram
+  core_lb:
+    element: $core
+    kind: resource
+    link: $core.network.lb.$core_lb
+  var_realm_ingress_ipv4:
+    element: $ecosystem_realm
+    kind: resource
+    link: $core.vs.variables.$realm_ingress_ipv4
+resources:
+  $core.compute.nodes:
+    syncthing_node:
+      name: syncthing
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      cores: $syncthing.imports.$var_default_cores:value
+      ram: $syncthing.imports.$var_default_ram:value
+      disk_spec:
+        kind: disks
+        disks:
+        - size: 12
+          image: "{{ images.syncthing }}"
+          label: root
+        - size: $core.vs.variables.$syncthing_data_disk_size:value
+          label: data
+  $core.vs.variables:
+    syncthing_realm_public_record:
+      name: syncthing_realm_public_record
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+      tags: [user]
+    syncthing_realm_ingress_ipv4:
+      name: syncthing_realm_ingress_ipv4
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+    syncthing_realm_public_scheme:
+      name: syncthing_realm_public_scheme
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+    syncthing_data_disk_size:
+      name: syncthing_data_disk_size
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+  $core.vs.values:
+    syncthing_realm_public_record:
+      name: syncthing_realm_public_record
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$syncthing_realm_public_record:uuid
+      value: syncthing
+    syncthing_realm_ingress_ipv4:
+      name: syncthing_realm_ingress_ipv4
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$syncthing_realm_ingress_ipv4:uuid
+      value: $syncthing.imports.$var_realm_ingress_ipv4:value
+    syncthing_realm_public_scheme:
+      name: syncthing_realm_public_scheme
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$syncthing_realm_public_scheme:uuid
+      value: https
+    syncthing_data_disk_size:
+      name: syncthing data disk size
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      value: 20
+      variable: $core.vs.variables.$syncthing_data_disk_size:uuid
+  $core.config.configs:
+    syncthing_env:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      path: /etc/syncthing/syncthing.env
+      target:
+        kind: node
+        node: $core.compute.nodes.$syncthing_node:uuid
+      owner: root
+      group: app
+      mode: '0640'
+      on_change:
+        kind: shell
+        command: systemctl restart 'exordos_srv_syncthing-*'
+      body:
+        kind: text
+        content: |
+          f"
+          # External domain the GUI is reached on through the realm's load balancer (HTTPS on 443). Syncthing needs no base-URL setting; its own public address arrives as EXORDOS_PUBLIC_URL.
+          # domain: the deployer's own domain - none yet; the address the realm publishes the application at is EXORDOS_PUBLIC_URL.
+          # GUI login created on first boot with 'syncthing generate'. Setting user and password together is what enables GUI authentication, which must stay on because the GUI is exposed.
+          GUI_USER=admin
+          # Home directory holding config.xml, the device TLS key/cert (the device ID) and the SQLite index database. Put synced folders under it so they survive an update.
+          STHOMEDIR=/var/lib/syncthing
+          # Log level for all packages: DEBUG, INFO, WARN or ERROR.
+          STLOGLEVEL=INFO
+          # Address the web GUI and REST API bind to. Keep a 0.0.0.0 bind so the realm's load balancer can reach it; a localhost bind makes the GUI unreachable and turns on Syncthing's host-header check.
+          STGUIADDRESS=0.0.0.0:8384
+          # Global discovery, relay connections, NAT/STUN mapping and crash
+          # reporting have no environment variables: bootstrap.sh's first-boot
+          # work sets globalAnnounceEnabled, relaysEnabled, natEnabled and
+          # crashReportingEnabled to false and autoUpgradeIntervalH to 0 in
+          # config.xml. The relay listen address in the default config is
+          # inert with relaysEnabled=false.
+          # Switched off (the plan's dependencies): Automatic upgrade (release server).
+          STNOUPGRADE=1
+          # Anonymous usage reporting stays unaccepted (options.urAccepted=0,
+          # never accepted, nothing sent to data.syncthing.net). LDAP auth
+          # stays off: gui.authMode is static and the GUI uses the single
+          # local user/password created on first boot.
+          STGUIAPIKEY='{$core.secret.passwords.$syncthing_secret_stguiapikey:value}'
+          GUI_PASSWORD='{$core.secret.passwords.$syncthing_secret_gui_password:value}'
+          # The address users open the application at, as the realm publishes it: its base URL, allowed hosts and origins.
+          EXORDOS_PUBLIC_URL='{$core.vs.variables.$syncthing_realm_public_scheme:value}://{$core.dns.domains.records.$syncthing_dns:full_name}'
+          "
+  $core.em.services:
+    syncthing_syncthing:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: syncthing-syncthing
+      path: /opt/syncthing/exordos/images/run.sh . ./syncthing serve --no-browser --no-restart
+      user: app
+      target:
+        kind: node
+        node: $core.compute.nodes.$syncthing_node:uuid
+      service_type:
+        kind: simple
+        count: 1
+      target_status: enabled
+  $syncthing.imports.$core_lb.backend_pools:
+    syncthing_ui_pool:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $syncthing.imports.$core_lb:uuid
+      endpoints:
+      - kind: host
+        host: $core.compute.nodes.$syncthing_node:default_network:ipv4
+        port: 8384
+        weight: 1
+    syncthing_port_22000_pool:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $syncthing.imports.$core_lb:uuid
+      endpoints:
+      - kind: host
+        host: $core.compute.nodes.$syncthing_node:default_network:ipv4
+        port: 22000
+        weight: 1
+  $syncthing.imports.$core_lb.vhosts:
+    syncthing_port_22000:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $syncthing.imports.$core_lb:uuid
+      protocol: tcp
+      port: 22000
+    syncthing_http:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $syncthing.imports.$core_lb:uuid
+      domains:
+      - $core.dns.domains.records.$syncthing_dns:full_name
+      protocol: http
+      port: 80
+  $core.dns.domains.records:
+    syncthing_dns:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      domain: b8617d7e-7ad0-4bd3-9cf4-4ee2b7a886b8
+      type: A
+      record:
+        kind: A
+        name: $core.vs.variables.$syncthing_realm_public_record:value
+        address: $core.vs.variables.$syncthing_realm_ingress_ipv4:value
+  $core.network.lb.$core_lb.vhosts.$syncthing_http.routes:
+    syncthing_ui_route:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $core.network.lb.$core_lb.vhosts.$syncthing_http:uuid
+      condition:
+        kind: prefix
+        value: /
+        allowed_ips:
+        - 0.0.0.0/0
+        actions:
+        - kind: backend
+          pool: $core.network.lb.$core_lb.backend_pools.$syncthing_ui_pool:uuid
+          protocol:
+            kind: http
+        modifiers:
+        - kind: auto_header
+          headers:
+          - Host
+          - X-Forwarded-For
+          - X-Forwarded-Port
+          - X-Forwarded-Proto
+          - X-Forwarded-Prefix
+  $core.network.lb.$core_lb.vhosts.$syncthing_port_22000.routes:
+    syncthing_port_22000_route:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $core.network.lb.$core_lb.vhosts.$syncthing_port_22000:uuid
+      condition:
+        kind: raw
+        actions:
+        - kind: backend
+          pool: $core.network.lb.$core_lb.backend_pools.$syncthing_port_22000_pool:uuid
+  $core.secret.passwords:
+    syncthing_secret_stguiapikey:
+      name: syncthing_secret_stguiapikey
+      description: syncthing STGUIAPIKEY
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+    syncthing_secret_gui_password:
+      name: syncthing_secret_gui_password
+      description: syncthing GUI_PASSWORD
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+exports:
+  var_syncthing_realm_public_record:
+    link: $core.vs.variables.$syncthing_realm_public_record
+  var_syncthing_realm_ingress_ipv4:
+    link: $core.vs.variables.$syncthing_realm_ingress_ipv4
+  var_syncthing_realm_public_scheme:
+    link: $core.vs.variables.$syncthing_realm_public_scheme
+  elementizer_publication_pool_syncthing_ui_pool:
+    link: $core.network.lb.$core_lb.backend_pools.$syncthing_ui_pool

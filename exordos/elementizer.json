@@ -1,0 +1,317 @@
+{
+  "format": 1,
+  "element_name": "syncthing",
+  "element_version": "2.1.7",
+  "plan": {
+    "element_description": "Peer-to-peer file synchronization between a user's own devices, with a web GUI and REST API for configuration and monitoring.",
+    "source_path": ".",
+    "variables": {
+      "domain": {
+        "secret": false,
+        "default": null,
+        "description": "External domain the GUI is reached on through the realm's load balancer (HTTPS on 443). Syncthing needs no base-URL setting; its own public address arrives as EXORDOS_PUBLIC_URL."
+      },
+      "GUI_USER": {
+        "secret": false,
+        "default": "admin",
+        "description": "GUI login created on first boot with 'syncthing generate'. Setting user and password together is what enables GUI authentication, which must stay on because the GUI is exposed."
+      },
+      "STHOMEDIR": {
+        "secret": false,
+        "default": "/var/lib/syncthing",
+        "description": "Home directory holding config.xml, the device TLS key/cert (the device ID) and the SQLite index database. Put synced folders under it so they survive an update."
+      },
+      "STLOGLEVEL": {
+        "secret": false,
+        "default": "INFO",
+        "description": "Log level for all packages: DEBUG, INFO, WARN or ERROR."
+      },
+      "STGUIAPIKEY": {
+        "secret": true,
+        "default": null,
+        "description": "REST API key (overrides the one in config.xml). Generated per deployment; needed to drive the /rest API from outside."
+      },
+      "GUI_PASSWORD": {
+        "secret": true,
+        "default": null,
+        "description": "Password for GUI_USER, stored bcrypt-hashed in config.xml. Generated per deployment; re-running the bootstrap resets the GUI password to this value."
+      },
+      "STGUIADDRESS": {
+        "secret": false,
+        "default": "0.0.0.0:8384",
+        "description": "Address the web GUI and REST API bind to. Keep a 0.0.0.0 bind so the realm's load balancer can reach it; a localhost bind makes the GUI unreachable and turns on Syncthing's host-header check."
+      }
+    },
+    "dependencies": [
+      {
+        "env": {},
+        "need": "Global discovery servers",
+        "note": "Would announce this device to the public Syncthing discovery servers (discovery-lookup.syncthing.net and the v4/v6 announce servers). Switched off with options.globalAnnounceEnabled=false in config.xml, done by migrate_commands after 'syncthing generate' (there is no environment variable for it). Peers are still found by LAN multicast discovery on 21027/udp and by addresses set in the GUI.",
+        "class": "other",
+        "disable": [],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Relay servers",
+        "note": "Would proxy traffic between peers through the public relay pool (the 'dynamic+https://relays.syncthing.net/endpoint' listen address and the relay listener). Switched off with options.relaysEnabled=false in config.xml by migrate_commands; the direct tcp/quic listener on 22000 stays.",
+        "class": "other",
+        "disable": [],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "NAT / STUN port mapping",
+        "note": "Would query STUN servers and UPnP-capable routers to map the 22000 listener and learn the public address. Switched off with options.natEnabled=false in config.xml by migrate_commands; the node is reached directly on its published port.",
+        "class": "other",
+        "disable": [],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Automatic upgrade (release server)",
+        "note": "Built-in self-update checks https://upgrades.syncthing.net and replaces its own binary. Disabled three ways: the binary is built with the noupgrade tag ('-no-upgrade', as in the project's Dockerfile), STNOUPGRADE=1 at run time, and autoUpgradeIntervalH=0 in config.xml by migrate_commands.",
+        "class": "telemetry",
+        "disable": [
+          {
+            "name": "STNOUPGRADE",
+            "when": "run",
+            "value": "1"
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Anonymous usage reporting",
+        "note": "Sends periodic usage statistics to https://data.syncthing.net when the user accepts. Off by default (options.urAccepted stays 0, never accepted); migrate_commands leaves it at 0.",
+        "class": "telemetry",
+        "disable": [],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Crash report submission",
+        "note": "Uploads panic/crash dumps to https://crash.syncthing.net. This one defaults to ON (crashReportingEnabled true), so migrate_commands set options.crashReportingEnabled=false in config.xml.",
+        "class": "telemetry",
+        "disable": [],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "LDAP authentication for the GUI",
+        "note": "Optional gui.authMode=ldap against an external directory. Left unset (authMode static), so the GUI uses its single local user/password from config.xml.",
+        "class": "auth",
+        "disable": [],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      }
+    ],
+    "services": [
+      {
+        "name": "syncthing",
+        "root": false,
+        "ports": [
+          8384,
+          22000
+        ],
+        "command": "./syncthing serve --no-browser --no-restart",
+        "ui_port": 8384,
+        "workdir": ".",
+        "root_reason": ""
+      }
+    ],
+    "setup": {
+      "guides": [
+        "go"
+      ],
+      "runtime": "go1.26",
+      "state_dirs": [
+        {
+          "path": "/var/lib/syncthing",
+          "what": "config.xml, the device TLS key and certificate (the device ID), the SQLite index database and logs, plus the synced folders placed under it",
+          "owner": ""
+        }
+      ],
+      "static_root": "",
+      "build_runtimes": [],
+      "data_disk_size": 20,
+      "system_packages": [],
+      "install_commands": [
+        "CGO_ENABLED=0 go run build.go -version 2.1.7 -no-upgrade build syncthing",
+        "rm -rf /opt/exordos-go /opt/exordos-go-path"
+      ],
+      "migrate_commands": [
+        "printf '%s' \"$GUI_PASSWORD\" | ./syncthing generate --no-port-probing --gui-user \"$GUI_USER\" --gui-password -",
+        "sed -i -e 's|<globalAnnounceEnabled>.*</globalAnnounceEnabled>|<globalAnnounceEnabled>false</globalAnnounceEnabled>|' -e 's|<relaysEnabled>.*</relaysEnabled>|<relaysEnabled>false</relaysEnabled>|' -e 's|<natEnabled>.*</natEnabled>|<natEnabled>false</natEnabled>|' -e 's|<crashReportingEnabled>.*</crashReportingEnabled>|<crashReportingEnabled>false</crashReportingEnabled>|' -e 's|<autoUpgradeIntervalH>.*</autoUpgradeIntervalH>|<autoUpgradeIntervalH>0</autoUpgradeIntervalH>|' \"$STHOMEDIR/config.xml\""
+      ]
+    }
+  },
+  "fingerprint": {
+    "files": {
+      ".github/workflows/build-infra-dockers.yaml": "4956a8e32511723a2beed96f555ed48af0ca701f707126b53c9ff1991210233e",
+      ".github/workflows/build-syncthing.yaml": "c89657b30ce9ec9fa32bad6726b2ca508767c0119cbd5709d4c888c76a147911",
+      ".github/workflows/mirrors.yaml": "c867ed963cb923f667b599468cd434fdd0d411d0eabbbeb04d20a239913d88b2",
+      ".github/workflows/org-members.yaml": "1b8ca13ed102854270c6479211872606e1ee776ec6942b5aa9c4758b1eeb8f00",
+      ".github/workflows/pr-metadata.yaml": "8c45570c486f1a75b38a5daaffc61b16b83cc414be57d8340ef7af1ca61e71e3",
+      ".github/workflows/release-syncthing.yaml": "55cd947b213bf856eb2fa5f3046170e2537d9fe05330acec6d56f03c66ceb64d",
+      ".github/workflows/trigger-nightly.yaml": "41256e2aa6b7dde14927414840736f486c33dc62f4fc8cb8630b75c4430cf950",
+      ".github/workflows/update-docs-translations.yaml": "d75b93140ea9273035e9123d357428e6ccdb9b0cb0173b2a8dba43cea3afdf67",
+      "Dockerfile": "a1228d10b3ddb219ed7c0a990592635b59c04a17e0eafa9ac42a71946ddc104a",
+      "Dockerfile.builder": "0a3a1c478fed761d703dbfc6351a8fc60e06bdda69d2e742e7c0554ac3e750df",
+      "Dockerfile.stcrashreceiver": "b5407cc1715072a7a584c6a2b3d42105d66c560e2e298f82a5fd9153cd1b2b71",
+      "Dockerfile.stdiscosrv": "5b7aead38b3639007618e7a6eceb62d75f0d92acaf142007e5add9659b7a05ba",
+      "Dockerfile.strelaypoolsrv": "0a9bf1ac43c984cc042fcb5a8fe3575e6408b919d08005bfcdda0798938c36c3",
+      "Dockerfile.strelaysrv": "bb897e6271d4051c3509acf34ab6a509a5d49dd523c954e1403d72f164027b04",
+      "Dockerfile.stupgrades": "42216594d4221245189c99e2bb2c29b629dc614ef5bc81d47bb1b6ed8c36b868",
+      "Dockerfile.ursrv": "c726740dd4666f9f9f51ea2d58c413a8cc44a094211cd44bc2ff6f4f21250278",
+      "go.mod": "71085a8e41ebd33ff833b613e220b2c72bab50c305b7c472a5df99b539167cdd",
+      "go.sum": "888fbbfff111555b58ab8abd4e5c931d315cc14fdc0bada31ae1fd5829c858d0"
+    },
+    "settings": [
+      "ALL_PROXY_NO_FALLBACK",
+      "ASSET_URL_TEMPLATE",
+      "AppData",
+      "BUILDDEBUG",
+      "BUILD_HOST",
+      "BUILD_USER",
+      "CC",
+      "CI_BUILD_ID",
+      "CI_BUILD_REF",
+      "CI_BUILD_REF_NAME",
+      "CI_BUILD_REPO",
+      "CODESIGN_IDENTITY",
+      "CODESIGN_KEYCHAIN_PASS",
+      "DISCOVERY_AMQP_ADDRESS",
+      "DISCOVERY_CERT_FILE",
+      "DISCOVERY_COMPRESSION",
+      "DISCOVERY_DB_DIR",
+      "DISCOVERY_DB_FLUSH_INTERVAL",
+      "DISCOVERY_DB_S3_ACCESS_KEY_ID",
+      "DISCOVERY_DB_S3_BUCKET",
+      "DISCOVERY_DB_S3_ENDPOINT",
+      "DISCOVERY_DB_S3_REGION",
+      "DISCOVERY_DB_S3_SECRET_KEY",
+      "DISCOVERY_DEBUG",
+      "DISCOVERY_HTTP",
+      "DISCOVERY_KEY_FILE",
+      "DISCOVERY_LISTEN",
+      "DISCOVERY_METRICS_LISTEN",
+      "DISCOVERY_SEEN_RATE",
+      "DISCOVERY_SHUTDOWN_DELAY",
+      "DISCOVERY_UNSEEN_RATE",
+      "DISK_QUEUE",
+      "EXTRA_LDFLAGS",
+      "FALLBACK_NET_GATEWAY_IPV4",
+      "FOLDER_PASSWORD",
+      "GEOIP_ACCOUNT_ID",
+      "GEOIP_LICENSE_KEY",
+      "GITHUB_REPOSITORY",
+      "GITHUB_TOKEN",
+      "HomeDrive",
+      "HomePath",
+      "IGNORE_PATTERNS",
+      "LISTEN_ADDRESS",
+      "LOGGER_DISCARD",
+      "LONG_TEST",
+      "LocalAppData",
+      "MAX_DISK_FILES",
+      "MAX_DISK_SIZE_MB",
+      "METRICS_LISTEN_ADDRESS",
+      "PATHEXT",
+      "PCAP",
+      "REPORTS_DIR",
+      "SENTRY_DSN",
+      "SENTRY_QUEUE",
+      "SOURCE_DATE_EPOCH",
+      "SQLITE_TMPDIR",
+      "STALLOWNEWERCONFIG",
+      "STAUDIT",
+      "STAUDITFILE",
+      "STBLOCKPROFILE",
+      "STCONFDIR",
+      "STCPUPROFILE",
+      "STDATADIR",
+      "STDBDELETERETENTIONINTERVAL",
+      "STDBMAINTENANCEINTERVAL",
+      "STFSTESTPATH",
+      "STGUIADDRESS",
+      "STGUIAPIKEY",
+      "STGUIASSETS",
+      "STHEAPPROFILE",
+      "STHIDECONSOLE",
+      "STHOMEDIR",
+      "STLOGFILE",
+      "STLOGFORMATLEVELSTRING",
+      "STLOGFORMATLEVELSYSLOG",
+      "STLOGFORMATTIMESTAMP",
+      "STLOGLEVEL",
+      "STLOGMAXOLDFILES",
+      "STLOGMAXSIZE",
+      "STMONITORED",
+      "STNOBROWSER",
+      "STNOPORTPROBING",
+      "STNORESTART",
+      "STNOUPGRADE",
+      "STPAUSED",
+      "STPERFSTATS",
+      "STPROFILER",
+      "STRESTART",
+      "STTRACE",
+      "STUNPAUSED",
+      "TRANSIFEX_PASS",
+      "TRANSIFEX_USER",
+      "TRAVIS_PULL_REQUEST_BRANCH",
+      "TRAVIS_PULL_REQUEST_SHA",
+      "UMASK",
+      "UR_DUMP_FILE",
+      "UR_DUMP_INTERVAL",
+      "UR_GEOIP_ACCOUNT_ID",
+      "UR_GEOIP_LICENSE_KEY",
+      "UR_LISTEN",
+      "UR_LISTEN_INTERNAL",
+      "UR_S3_ACCESS_KEY_ID",
+      "UR_S3_BUCKET",
+      "UR_S3_ENDPOINT",
+      "UR_S3_REGION",
+      "UR_S3_SECRET_KEY",
+      "VERSION",
+      "WEBLATE_TOKEN",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME",
+      "XDG_STATE_HOME"
+    ],
+    "settings_classes": []
+  },
+  "source": {
+    "url": "https://github.com/syncthing/syncthing/archive/refs/tags/v2.1.7.tar.gz",
+    "ref": ""
+  }
+}
